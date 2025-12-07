@@ -1,260 +1,266 @@
-import { useState, useEffect } from "react";
-import axios from "axios";
-import { User, Lock, Mail } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import React, { useState } from "react";
 
-export default function SignupPage() {
-  const navigate = useNavigate();
-  const [loginId, setLoginId] = useState("");
-  const [nickname, setNickname] = useState("");
-  const [loginPw, setLoginPw] = useState("");
-  const [pwConfirm, setPwConfirm] = useState("");
-  const [emailId, setEmailId] = useState("");
-  const [emailDomain, setEmailDomain] = useState("@gmail.com");
-  const [idMessage, setIdMessage] = useState("");
-  const [nickMessage, setNickMessage] = useState("");
-  const [loginIdKoreanError, setLoginIdKoreanError] = useState(false);
-  const [pwMatch, setPwMatch] = useState(true);
-  const [pwStrength, setPwStrength] = useState("");
+const idRegex = /^[a-zA-Z0-9_]+$/;
+const noKorean = /^[^\u3131-\uD79D]+$/;
 
-  // 비밀번호 강도 체크
-  useEffect(() => {
-    if (loginPw.length === 0) {
-      setPwStrength("");
-      return;
+function SignupPage() {
+  const [form, setForm] = useState({
+    username: "",
+    nickname: "",
+    email: "",
+    password: "",
+    confirmPassword: "",
+    emailCode: ""
+  });
+
+  const [idChecked, setIdChecked] = useState(false);
+  const [nicknameChecked, setNicknameChecked] = useState(false);
+  const [emailSent, setEmailSent] = useState(false);
+  const [emailVerified, setEmailVerified] = useState(false);
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    let newValue = value;
+
+    if (name === "username") {
+      newValue = value.replace(/\s/g, "");
+      if (newValue && !idRegex.test(newValue)) return;
+      setIdChecked(false);
     }
 
-    if (loginPw.length < 6) setPwStrength("약함");
-    else if (loginPw.match(/^(?=.*[A-Za-z])(?=.*\d)/))
-      setPwStrength("보통");
-    else if (loginPw.match(/^(?=.*[A-Za-z])(?=.*\d)(?=.*[@$!%*#?&])/))
-      setPwStrength("강함");
-  }, [loginPw]);
-
-  // 비밀번호 일치 여부
-  useEffect(() => {
-    if (pwConfirm.length === 0) {
-      setPwMatch(true);
-      return;
+    if (name === "nickname") {
+      newValue = value.replace(/\s/g, "");
+      setNicknameChecked(false);
     }
-    setPwMatch(loginPw === pwConfirm);
-  }, [loginPw, pwConfirm]);
 
-  // 아이디 한글 금지
-  const onChangeLoginId = (e) => {
-    const value = e.target.value;
-    const hasKorean = /[ㄱ-ㅎ|ㅏ-ㅣ|가-힣]/.test(value);
-
-    if (hasKorean) {
-      setLoginIdKoreanError(true);
-      return;
+    if (name === "password" || name === "confirmPassword") {
+      if (value && !noKorean.test(value)) return;
     }
-    setLoginIdKoreanError(false);
-    setLoginId(value);
+
+    setForm((prev) => ({
+      ...prev,
+      [name]: newValue
+    }));
   };
 
-  // 아이디 중복체크
-  const checkLoginId = async () => {
-    if (!loginId) return setIdMessage("아이디를 입력하세요");
+  // 아이디 중복 체크
+  const checkUsername = async () => {
+    if (!form.username) return alert("아이디를 입력하세요");
 
-    const res = await axios.get(
-      `http://localhost:8080/usr/user/loginIdDupChk?loginId=${loginId}`
-    );
+    try {
+      const res = await fetch(
+        `http://localhost:8080/usr/user/loginIdDupChk?loginId=${form.username}`
+      );
+      const data = await res.json();
 
-    setIdMessage(res.data.msg);
+      if (data.resultCode === "S-1") {
+        setIdChecked(true);
+        alert("사용 가능한 아이디입니다");
+      } else {
+        setIdChecked(false);
+        alert("이미 존재하는 아이디입니다");
+      }
+    } catch (err) {
+      console.error(err);
+      alert("서버 연결 실패");
+    }
   };
 
-  // 닉네임 중복체크
+  // 닉네임 중복 체크
   const checkNickname = async () => {
-    if (!nickname) return setNickMessage("닉네임을 입력하세요");
+    if (!form.nickname) return alert("닉네임을 입력하세요");
 
-    const res = await axios.get(
-      `http://localhost:8080/usr/user/nicknameDupChk?nickname=${nickname}`
-    );
+    try {
+      const res = await fetch(
+        `http://localhost:8080/usr/user/nicknameDupChk?nickname=${form.nickname}`
+      );
+      const data = await res.json();
 
-    if (res.data === true) {
-      setNickMessage("이미 사용중인 닉네임입니다");
-    } else {
-      setNickMessage("사용 가능한 닉네임입니다");
+      if (data.resultCode === "S-1") {
+        setNicknameChecked(true);
+        alert("사용 가능한 닉네임입니다");
+      } else {
+        setNicknameChecked(false);
+        alert("이미 사용중인 닉네임입니다");
+      }
+    } catch (err) {
+      console.error(err);
+      alert("서버 연결 실패");
     }
   };
 
-  // 회원가입
-  const onSubmit = async (e) => {
+  // 이메일 전송
+  const sendEmailCode = async () => {
+    if (!form.email) return alert("이메일을 입력해주세요");
+
+    try {
+      const res = await fetch("http://localhost:8080/api/email/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: form.email })
+      });
+
+      const data = await res.json();
+
+      if (data.success) {
+        setEmailSent(true);
+        alert("인증코드 전송 완료");
+      } else {
+        alert(data.message);
+      }
+    } catch (err) {
+      console.error(err);
+      alert("서버에 연결할 수 없습니다");
+    }
+  };
+
+  // 인증 확인
+  const verifyEmail = async () => {
+    try {
+      const res = await fetch("http://localhost:8080/api/email/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: form.email,
+          code: form.emailCode
+        })
+      });
+
+      const data = await res.json();
+
+      if (data.success) {
+        setEmailVerified(true);
+        alert("이메일 인증 완료");
+      } else {
+        alert("인증 실패");
+      }
+    } catch (err) {
+      console.error(err);
+      alert("인증서버 오류");
+    }
+  };
+
+  // 최종 회원가입
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (!pwMatch) return alert("비밀번호가 일치하지 않습니다.");
+    if (!idChecked) return alert("아이디 중복체크 필수");
+    if (!nicknameChecked) return alert("닉네임 중복체크 필수");
+    if (!emailVerified) return alert("이메일 인증 필요");
+    if (form.password !== form.confirmPassword)
+      return alert("비밀번호 불일치");
 
-    const email = emailId + emailDomain;
+    try {
+      const res = await fetch("http://localhost:8080/usr/user/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          loginId: form.username,
+          nickname: form.nickname,
+          email: form.email,
+          password: form.password
+        })
+      });
 
-    const res = await axios.post("http://localhost:8080/usr/user/join", {
-      loginId,
-      loginPw,
-      nickname,
-      email,
-    });
+      const data = await res.json();
 
-    if (res.data.resultCode.startsWith("S")) {
-      alert("회원가입 성공!");
-      navigate("/login");
-    } else {
-      alert(res.data.msg);
+      if (data.resultCode === "S-1") {
+        alert("회원가입 성공!");
+      } else {
+        alert(data.msg || "회원가입 실패");
+      }
+    } catch (err) {
+      console.error(err);
+      alert("서버 오류");
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-indigo-100 to-purple-200 text-neutral-800">
+    <div className="min-h-screen flex justify-center items-center bg-gray-100">
       <form
-        onSubmit={onSubmit}
-        className="w-[420px] p-8 rounded-2xl bg-white/40 backdrop-blur-xl shadow-xl border border-white/40"
+        onSubmit={handleSubmit}
+        className="w-full max-w-md bg-white p-8 rounded shadow"
       >
-        <h2 className="text-3xl font-bold text-center mb-6">회원가입</h2>
+        <h2 className="text-2xl font-bold mb-6 text-center">회원가입</h2>
 
-        {/* 아이디 */}
-        <div className="mb-4">
-          <label className="text-sm">아이디</label>
-          <div className="flex gap-2 mt-1">
+        <div className="mb-4 flex gap-2">
+          <input
+            name="username"
+            value={form.username}
+            onChange={handleChange}
+            placeholder="아이디"
+            className="border p-2 rounded w-full"
+          />
+          <button type="button" onClick={checkUsername}>
+            중복
+          </button>
+        </div>
+
+        <div className="mb-4 flex gap-2">
+          <input
+            name="nickname"
+            value={form.nickname}
+            onChange={handleChange}
+            placeholder="닉네임"
+            className="border p-2 rounded w-full"
+          />
+          <button type="button" onClick={checkNickname}>
+            중복
+          </button>
+        </div>
+
+        <div className="mb-4 flex gap-2">
+          <input
+            name="email"
+            value={form.email}
+            onChange={handleChange}
+            placeholder="이메일"
+            className="border p-2 rounded w-full"
+          />
+          <button type="button" onClick={sendEmailCode}>
+            전송
+          </button>
+        </div>
+
+        {emailSent && (
+          <div className="mb-4 flex gap-2">
             <input
-              type="text"
-              value={loginId}
-              onChange={onChangeLoginId}
-              placeholder="영문/숫자"
-              className="flex-1 px-3 py-2 rounded-lg bg-white/60 focus:outline-none border border-white/60"
+              name="emailCode"
+              value={form.emailCode}
+              onChange={handleChange}
+              placeholder="인증번호"
+              className="border p-2 rounded w-full"
             />
-            <button
-              type="button"
-              onClick={checkLoginId}
-              className="px-4 py-2 text-sm rounded-lg bg-gradient-to-r from-indigo-500 to-purple-500 text-white hover:scale-105 duration-200"
-            >
-              중복확인
+            <button type="button" onClick={verifyEmail}>
+              확인
             </button>
           </div>
+        )}
 
-          {loginIdKoreanError && (
-            <p className="text-red-500 text-sm mt-1">
-              ❌ 아이디에는 한글을 사용할 수 없습니다
-            </p>
-          )}
+        <input
+          type="password"
+          name="password"
+          value={form.password}
+          onChange={handleChange}
+          placeholder="비밀번호"
+          className="border p-2 rounded w-full mb-3"
+        />
 
-          {idMessage && (
-            <p
-              className={`text-sm mt-1 ${
-                idMessage.includes("사용가능")
-                  ? "text-green-600"
-                  : "text-red-500"
-              }`}
-            >
-              {idMessage}
-            </p>
-          )}
-        </div>
+        <input
+          type="password"
+          name="confirmPassword"
+          value={form.confirmPassword}
+          onChange={handleChange}
+          placeholder="비밀번호 확인"
+          className="border p-2 rounded w-full mb-6"
+        />
 
-        {/* 닉네임 */}
-        <div className="mb-4">
-          <label className="text-sm">닉네임</label>
-          <div className="flex gap-2 mt-1">
-            <input
-              type="text"
-              value={nickname}
-              onChange={(e) => setNickname(e.target.value)}
-              className="flex-1 px-3 py-2 rounded-lg bg-white/60 focus:outline-none border border-white/60"
-            />
-            <button
-              type="button"
-              onClick={checkNickname}
-              className="px-4 py-2 text-sm rounded-lg bg-gradient-to-r from-indigo-500 to-purple-500 text-white hover:scale-105 duration-200"
-            >
-              중복확인
-            </button>
-          </div>
-
-          {nickMessage && (
-            <p
-              className={`text-sm mt-1 ${
-                nickMessage.includes("가능")
-                  ? "text-green-600"
-                  : "text-red-500"
-              }`}
-            >
-              {nickMessage}
-            </p>
-          )}
-        </div>
-
-        {/* 비밀번호 */}
-        <div className="mb-4">
-          <label className="text-sm">비밀번호</label>
-          <input
-            type="password"
-            value={loginPw}
-            onChange={(e) => setLoginPw(e.target.value)}
-            className="w-full mt-1 px-3 py-2 rounded-lg bg-white/60 border border-white/60 focus:outline-none"
-          />
-
-          {pwStrength && (
-            <p
-              className={`text-sm mt-1 ${
-                pwStrength === "약함"
-                  ? "text-red-500"
-                  : pwStrength === "보통"
-                  ? "text-yellow-500"
-                  : "text-green-600"
-              }`}
-            >
-              비밀번호 강도: {pwStrength}
-            </p>
-          )}
-        </div>
-
-        {/* 비밀번호 확인 */}
-        <div className="mb-4">
-          <label className="text-sm">비밀번호 확인</label>
-          <input
-            type="password"
-            value={pwConfirm}
-            onChange={(e) => setPwConfirm(e.target.value)}
-            className="w-full mt-1 px-3 py-2 rounded-lg bg-white/60 border border-white/60 focus:outline-none"
-          />
-
-          {!pwMatch && (
-            <p className="text-red-500 text-sm mt-1">
-              비밀번호가 일치하지 않습니다
-            </p>
-          )}
-        </div>
-
-        {/* 이메일 */}
-        <div className="mb-6">
-          <label className="text-sm">이메일</label>
-          <div className="flex gap-2 mt-1">
-            <input
-              type="text"
-              value={emailId}
-              onChange={(e) => setEmailId(e.target.value)}
-              className="flex-1 px-3 py-2 rounded-lg bg-white/60 border border-white/60 focus:outline-none"
-            />
-
-            <select
-              value={emailDomain}
-              onChange={(e) => setEmailDomain(e.target.value)}
-              className="px-2 py-2 rounded-lg bg-white/60 border border-white/60 focus:outline-none"
-            >
-              <option>@gmail.com</option>
-              <option>@naver.com</option>
-              <option>@daum.net</option>
-              <option>@kakao.com</option>
-            </select>
-          </div>
-        </div>
-
-        {/* 회원가입 버튼 */}
-        <button
-          type="submit"
-          className="w-full py-3 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-500 text-white font-semibold hover:scale-105 hover:shadow-lg duration-200"
-        >
+        <button className="w-full bg-indigo-600 text-white p-3 rounded">
           회원가입
         </button>
       </form>
     </div>
   );
 }
+
+export default SignupPage;
